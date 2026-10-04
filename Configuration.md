@@ -1,0 +1,198 @@
+# Configuration
+
+lmgateway reads a YAML **baseline** at startup and reconciles it into the store.
+The database holds only overrides and database-only entities, so editing the YAML
+never silently overwrites them.
+
+## Precedence and lifecycle
+
+```text
+DB-only entity      (source = db)
+DB override         (source = db_override)   ← wins over the YAML baseline
+YAML baseline       (source = yaml)
+```
+
+- On startup the baseline is seeded/reconciled; matching DB overrides are kept.
+- Writes through the management API are validated first. An invalid write is
+  rejected and **the previous config keeps running**; a valid write triggers a
+  hot reload (no restart).
+- `POST /api/{provider,model}/reset/{name}` and
+  `POST /api/config/rules/reset/{id}` drop a DB override so the YAML baseline
+  becomes effective again.
+- Updates support optimistic locking with `If-Match: <version>`; a mismatch
+  returns `409 Conflict`.
+
+## File skeleton
+
+```yaml
+server:
+  addr: ":8080"
+  master_key: "sk-local"
+
+providers: [...]
+models: [...]
+rules: [...]
+spend: {...}
+logprobs: {...}
+```
+
+## `server`
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `addr` | string | `:8080` | Listen address (overridden by `--addr`) |
+| `master_key` | string | — | API key clients must present. Empty = auth disabled. Takes precedence over `LMGATEWAY_API_KEY`. |
+
+## `providers`
+
+A provider is a pure endpoint connector; it owns authentication, the upstream
+endpoint and protocol translation. Models reference providers by `name`.
+
+Common fields:
+
+| Key | Type | Description |
+| --- | --- | --- |
+| `name` | string | Provider id referenced by models and rules |
+| `type` | string | `openai`, `openai_response`, `chatgpt_codex`, `commandcode` |
+| `base_url` | string | Upstream base URL |
+| `api_key` | string | Inline key (prefer `api_key_env`) |
+| `api_key_env` | string | Environment variable holding the key |
+| `timeout_sec` | int | Upstream request timeout |
+| `discover` | bool | Enable live `/models` discovery (`openai` only); default `false` |
+| `options` | map | Provider-specific options (below) |
+| `originator` | string | `chatgpt_codex` only |
+| `forward_client_metadata` | bool | `chatgpt_codex` only |
+
+`discover: true` on an `openai` provider pulls the live `/models` list, adds the
+models to `/v1/models`, and creates a `[provider]/model` prefix route. Explicitly
+configured models always win over same-named discovered models.
+
+Per-type pages:
+
+- [[Provider-openai]]
+- [[Provider-openai-response]]
+- [[Provider-chatgpt-codex]]
+- [[Provider-commandcode]]
+
+## `models`
+
+```yaml
+models:
+  - name: deepseek-v4-flash       # id clients send
+    provider: deepseek
+    upstream_model: deepseek-chat # id sent upstream (default = name)
+    default: false                # fallback when the request omits model
+    extra_body: {}                # hard extra fields merged into the upstream body
+    default_extra_body: {}        # soft fields, only when the client omitted them
+    input_per_mtok: 0.14
+    output_per_mtok: 0.28
+```
+
+Precedence of rewritten fields (low → high):
+
+```text
+client request
+  → rule.default          (only when missing)
+  → rule.set              (hard override)
+  → protocol conversion
+  → model.default_extra_body
+  → model.extra_body
+  → provider protocol-forced fields
+```
+
+## `rules`
+
+Rules are compiled into dispatcher edges. A rule matches on a packet, optionally
+rewrites it, then routes to an `action` or `to`.
+
+```yaml
+rules:
+  - id: alias-agent
+    from: http
+    match:
+      - { field: model, op: eq, value: agent }
+    set: { model: deepseek-v4-flash }
+    # action: provider name, builtin handler, or empty for a pure transform
+    to: http
+```
+
+| Field | Description |
+| --- | --- |
+| `id` | Stable id used by the management API |
+| `from` | Source/location (`http`, a provider name, `response`, `usage`, …) |
+| `match` | List of conditions (all must match) |
+| `set` | Hard rewrite, applied before the action |
+| `default` | Soft rewrite, only when the field is missing/null/empty |
+| `action` | Handler/provider to run; empty for a pure transform |
+| `to` | Next location; defaults to `action` |
+
+Match fields: `type`, `model`, `stream`, `metadata.*`, `raw.*`, `provider`,
+`error`, `error_kind`.
+
+Match operators: `eq`, `neq`, `in`, `prefix`, `regex`, `exists`, `empty`.
+
+- `set` wins over any client-supplied value; `default` yields to it.
+- When several rules match, `default` is first-come-first-served in declaration
+  order.
+- A rule with `set` + `to` (no `action`) is a pure transform.
+
+## `spend`
+
+```yaml
+spend:
+  raw_retention_days: 7
+  rollup_dimensions: [provider, model, stream]
+  timezone: Asia/Shanghai
+```
+
+Raw spend rows older than `raw_retention_days` are rolled up by
+`rollup_dimensions` (a watermark prevents double counting). Timezone controls
+day bucketing.
+
+## `logprobs`
+
+Passive webhook export. The gateway never adds or modifies the client's
+`logprobs`/`top_logprobs`; only when the upstream actually returns logprobs are
+they POSTed asynchronously with the response content, reasoning, tool calls and
+usage. Delivery failures are dropped and never affect the client response.
+
+```yaml
+logprobs:
+  webhook_url: http://collector.example:8080/logprobs
+  timeout_sec: 10
+```
+
+## Environment and flags
+
+| Flag | Environment | Default |
+| --- | --- | --- |
+| `--config` | `LMGATEWAY_CONFIG` | `config/lmgateway.yaml` |
+| `--db` | `LMGATEWAY_DB_DSN` | `sqlite://data/gateway.db` |
+| `--addr` | — | `server.addr`, else `:8080` |
+
+Other environment variables: `LMGATEWAY_API_KEY` (auth fallback when
+`server.master_key` is empty), `LMGATEWAY_CORS_ORIGINS` (comma-separated browser
+origin allow-list).
+
+## Managing configuration over HTTP
+
+Everything in the YAML can also be managed at runtime (validated, hot-reloaded,
+with version/`If-Match` and reset). See the
+[API archive](https://github.com/lin-calvin/lmgateway/blob/main/docs/API.md):
+
+```text
+/api/provider/...
+/api/model/...
+/api/config/rules/...
+/api/config/settings/...   (server, spend, logprobs)
+```
+
+`lmgcli` wraps these endpoints:
+
+```bash
+lmgcli provider list
+lmgcli model get deepseek-v4-flash
+lmgcli rule patch alias-agent --file patch.yaml
+lmgcli setting get spend
+lmgcli config reload
+```
