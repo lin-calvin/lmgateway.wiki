@@ -121,9 +121,12 @@ pools:
 | `cooldown_sec` | Cooldown applied to a member when the upstream sends no `retry-after` |
 | `on_all_limited` | `fail` returns 429; `force-least-recent` keeps serving the member whose cooldown expires soonest |
 
-Behavior: the request that hits the limit returns `429` + `Retry-After`; the next
-request (or the client's own retry) uses the promoted backend. Manage pools with
-the entity API (`/api/pool/...`).
+Behavior: a pool compiles to a managed alias rule (there is no dedicated
+data-path handler). A passive reporter feeds the control-plane controller, which
+rotates the active backend and recompiles routing in memory — no config writes.
+The request that hits the limit returns `429` + `Retry-After`; the next request
+(or the client's own retry) uses the promoted backend. Manage pools with the
+entity API (`/api/pool/...`).
 
 ## `rules`
 
