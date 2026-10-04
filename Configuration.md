@@ -100,6 +100,31 @@ client request
   → provider protocol-forced fields
 ```
 
+## `pools`
+
+A pool maps a logical model alias to an ordered list of backend model ids and
+rotates only when the active backend returns a rate limit. Selection is
+**sticky** — no round-robin — so upstream prefix/KV cache is preserved.
+
+```yaml
+pools:
+  - model: deepseek-v4.1
+    backend: [aaa/deepseek-v4.1, bbb/deepseek-v4.1]
+    cooldown_sec: 60            # fallback when no retry-after is sent
+    on_all_limited: fail        # fail | force-least-recent
+```
+
+| Key | Description |
+| --- | --- |
+| `model` | Alias clients call; must not collide with a `models:` name |
+| `backend` | Ordered backend model ids, resolved by normal routing (explicit model or `provider/model` prefix) |
+| `cooldown_sec` | Cooldown applied to a member when the upstream sends no `retry-after` |
+| `on_all_limited` | `fail` returns 429; `force-least-recent` keeps serving the member whose cooldown expires soonest |
+
+Behavior: the request that hits the limit returns `429` + `Retry-After`; the next
+request (or the client's own retry) uses the promoted backend. Manage pools with
+the entity API (`/api/pool/...`).
+
 ## `rules`
 
 Rules are compiled into dispatcher edges. A rule matches on a packet, optionally
