@@ -196,3 +196,30 @@ lmgcli rule patch alias-agent --file patch.yaml
 lmgcli setting get spend
 lmgcli config reload
 ```
+
+Aliases (rules with the `alias-<name>` convention) get a positional command:
+
+```text
+lmgcli alias list
+lmgcli alias set agent model gpt-5.6-luna-fast
+lmgcli alias set agent-max model gpt-5.6-luna-fast effort max summary concise
+lmgcli alias unset agent-max summary
+lmgcli alias reset agent-max
+lmgcli alias delete agent-max
+```
+
+`model` writes the hard `set.model`; `effort`, `summary`, `temperature`,
+`top_p`, `max_tokens` (or any dotted request path) write soft `default` values.
+`alias set` merges with the existing rule, so changing one default keeps the
+others.
+
+Shell completion for bash and zsh:
+
+```bash
+source <(lmgcli completion bash)
+lmgcli completion zsh > "${fpath[1]}/_lmgcli"
+```
+
+It completes commands, flags, live names (providers, models, settings, rules,
+aliases) and alias keys; model values merge `/api/model/list` with discovered
+models from `/v1/models`.
