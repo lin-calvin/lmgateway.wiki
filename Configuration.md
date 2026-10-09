@@ -109,9 +109,12 @@ rotates only when the active backend returns a rate limit. Selection is
 ```yaml
 pools:
   - model: deepseek-v4.1
-    backend: [aaa/deepseek-v4.1, bbb/deepseek-v4.1]
+    backend: [aaa/deepseek-v4.1, bbb/deepseek-v4.1, deepseek-v4.1]
     cooldown_sec: 60            # fallback when no retry-after is sent
     on_all_limited: fail        # fail | force-least-recent
+    policy: speed_first         # speed_first (default) | price_first
+    reselect_ttft_ms: 5000      # switch when active probe ttft exceeds this
+    probe_interval_min: 30      # synthetic probe cadence
 ```
 
 | Key | Description |
@@ -120,6 +123,13 @@ pools:
 | `backend` | Ordered backend model ids, resolved by normal routing (explicit model or `provider/model` prefix) |
 | `cooldown_sec` | Cooldown applied to a member when the upstream sends no `retry-after` |
 | `on_all_limited` | `fail` returns 429; `force-least-recent` keeps serving the member whose cooldown expires soonest |
+| `policy` | Sort key order: `speed_first` (probe ttft, then price) or `price_first` (price, then ttft). Subscription plans have no `*_per_mtok` → price 0 |
+| `reselect_ttft_ms` | Absolute trigger: switch the active backend when its probe ttft exceeds this |
+| `probe_interval_min` | Cadence of synthetic streaming probes per backend; measurement rides the spend tracker (TTFT) |
+
+Per-model `probe_max_tokens` overrides probe output length (default 1024); the
+probe prompt embeds a fresh timestamp so every probe is a cache miss (cold,
+comparable TTFT).
 
 Behavior: a pool compiles to a managed alias rule (there is no dedicated
 data-path handler). A passive reporter feeds the control-plane controller, which
