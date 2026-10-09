@@ -40,12 +40,13 @@ models:
 
 ## Discovery and prefix routing
 
-With `discover: true` the gateway calls the upstream `GET /models`, merges the
-results into `GET /v1/models`, and creates a `[provider]/model` prefix route, so
+`[provider]/model` prefix routing works for **every** provider: a request for
+`deepseek/deepseek-v4-flash` is sent to `deepseek` with the prefix stripped, even
+when `discover` is false. With `discover: true` the gateway additionally calls the
+upstream `GET /models`, merges the results into `GET /v1/models`, so
 clients can address a discovered model as `deepseek/deepseek-v4-flash` without an
 explicit `models:` entry. Explicitly configured models take precedence over a
 same-named discovered model.
-
 `GET /v1/models?provider=deepseek` lists only that provider's catalog.
 
 ## Notes
