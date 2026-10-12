@@ -115,6 +115,7 @@ pools:
     policy: speed_first         # speed_first (default) | price_first
     reselect_ttft_ms: 5000      # switch when active probe ttft exceeds this
     probe_interval_min: 30      # synthetic probe cadence
+    fallback: deepseek-v4.1-lite  # last-resort target (pool or model); never probed
 ```
 
 | Key | Description |
@@ -126,6 +127,24 @@ pools:
 | `policy` | Sort key order: `speed_first` (probe ttft, then price) or `price_first` (price, then ttft). Subscription plans have no `*_per_mtok` → price 0 |
 | `reselect_ttft_ms` | Absolute trigger: switch the active backend when its probe ttft exceeds this |
 | `probe_interval_min` | Cadence of synthetic streaming probes per backend; measurement rides the spend tracker (TTFT) |
+| `fallback` | Last-resort routing target (another pool name or a plain model id), used only when all backends are unavailable. Never probed |
+
+### Backend health
+
+Each backend has a 4-state health. The probe is the health oracle: a **failure**
+cools or deadens the backend, a **success** revives it.
+
+| State | Meaning | Recovers when |
+| --- | --- | --- |
+| `normal` | reachable, ttft ≤ `reselect_ttft_ms` | — |
+| `slow` | reachable, ttft > `reselect_ttft_ms` | probe/real success drops ttft |
+| `ratelimit` | transient 429/503 | cooldown expiry or a success |
+| `dead` | network/5xx/auth error, or out of balance (quota) | probe success only |
+
+Balance/quota errors (HTTP 402, or body codes like `insufficient_quota` /
+`insufficient_balance`) classify as `dead` and are returned to clients as `402`.
+`pool status` shows each backend's `health`, `ttft_ms`, `cost`, `reason` and
+`until_sec`.
 
 Per-model `probe_max_tokens` overrides probe output length (default 1024); the
 probe prompt embeds a fresh timestamp so every probe is a cache miss (cold,
@@ -133,10 +152,9 @@ comparable TTFT).
 
 Behavior: a pool compiles to a managed alias rule (there is no dedicated
 data-path handler). A passive reporter feeds the control-plane controller, which
-rotates the active backend and recompiles routing in memory — no config writes.
-The request that hits the limit returns `429` + `Retry-After`; the next request
-(or the client's own retry) uses the promoted backend. Manage pools with the
-entity API (`/api/pool/...`).
+ranks the eligible backends and recompiles routing in memory — no config writes.
+When every backend is ineligible the alias points at `fallback`. Manage pools
+with the entity API (`/api/pool/...`).
 
 ## `rules`
 
