@@ -31,6 +31,8 @@ server:
 
 providers: [...]
 models: [...]
+pools: [...]
+keys: [...]
 rules: [...]
 spend: {...}
 logprobs: {...}
@@ -155,6 +157,43 @@ data-path handler). A passive reporter feeds the control-plane controller, which
 ranks the eligible backends and recompiles routing in memory — no config writes.
 When every backend is ineligible the alias points at `fallback`. Manage pools
 with the entity API (`/api/pool/...`).
+
+## `keys`
+
+A key authenticates a data-plane caller. Only the hash is stored; the plaintext
+is returned exactly once by `lmgcli key create` / `POST /api/action/key/create`.
+
+```yaml
+keys:
+  - id: ci
+    key_hash: "<sha256 of the key>"
+    groups: [eng]
+    status: active          # active (default) | disabled
+    # expires_at: 2026-12-31T00:00:00Z
+```
+
+Each key is also implicitly a member of a **namesake group** (its own id), so a
+resource can grant to one key with `allowed_groups: [ci]`.
+
+## Access control (resource ACL)
+
+Put `allowed_groups` on the resource. A request is allowed when the caller's
+groups intersect the resource's `allowed_groups`; `denied_groups` wins; empty
+`allowed_groups` = unrestricted; the master key (root) passes everything.
+
+```yaml
+models:
+  - name: gpt-5
+    provider: openai
+    allowed_groups: [eng, beta]
+providers:
+  - name: openai
+    base_url: https://api.openai.com/v1
+    allowed_groups: [eng]     # provider-level gate (also applies to prefix routes)
+```
+
+Data-plane denial is `403` with `error_kind=policy`. `/v1/models` is filtered to
+the caller's allowed models. Rate limiting / quotas are not part of this version.
 
 ## `rules`
 
