@@ -175,25 +175,38 @@ keys:
 Each key is also implicitly a member of a **namesake group** (its own id), so a
 resource can grant to one key with `allowed_groups: [ci]`.
 
-## Access control (resource ACL)
+## Access control (public namespace)
 
-Put `allowed_groups` on the resource. A request is allowed when the caller's
-groups intersect the resource's `allowed_groups`; `denied_groups` wins; empty
-`allowed_groups` = unrestricted; the master key (root) passes everything.
+Authorization happens **once**, against the set of names a client may call — the
+*public namespace*. Each public name carries `allowed_groups`/`denied_groups`
+(deny wins; empty `allowed_groups` = any authenticated caller). The routing graph
+(pool backends, alias targets, provider bindings) is **internal and ACL-free**.
+
+Public names: models (default), pool aliases, alias rules, and `[provider]/model`
+prefixes (providers public by default). `public: false` on a model makes it an
+**internal routing target** (e.g. a pool backend) that clients cannot address.
 
 ```yaml
 models:
-  - name: gpt-5
-    provider: openai
-    allowed_groups: [eng, beta]
-providers:
-  - name: openai
-    base_url: https://api.openai.com/v1
-    allowed_groups: [eng]     # provider-level gate (also applies to prefix routes)
+  - { name: gpt-5, provider: openai, allowed_groups: [eng] }
+  - { name: openai/gpt-5.6, provider: openai, upstream_model: gpt-5.6, public: false }
+pools:
+  - { model: smart, backend: [openai/gpt-5.6], allowed_groups: [eng] }
+rules:
+  - id: alias-agent
+    from: http
+    match: [{field: model, op: eq, value: agent}]
+    set: {model: gpt-5}
+    to: http
+    allowed_groups: [ops]
+keys:
+  - { id: ci, key_hash: "<sha256>", groups: [eng] }
 ```
 
-Data-plane denial is `403` with `error_kind=policy`. `/v1/models` is filtered to
-the caller's allowed models. Rate limiting / quotas are not part of this version.
+Root (master key) passes everything. A name present in routing but not in the
+public namespace returns `403` (`error_kind=policy`); an unknown name returns
+`404`. `/v1/models` lists the public names the caller may use. Rate limiting /
+quotas are not part of this version.
 
 ## `rules`
 
