@@ -313,6 +313,7 @@ lmgcli pool set deepseek-v4.1 --json '{"model":"deepseek-v4.1","backend":["aaa/x
 lmgcli pool status deepseek-v4.1
 lmgcli pool rotate deepseek-v4.1
 lmgcli pool clear deepseek-v4.1
+lmgcli pool recover deepseek-v4.1 aaa/deepseek-v4.1   # reset one backend to normal
 ```
 
 Aliases (rules with the `alias-<name>` convention) get a positional command:
