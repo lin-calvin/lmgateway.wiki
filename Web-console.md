@@ -33,6 +33,27 @@ Every button maps to the same call the CLI makes:
 Editing an existing resource uses a JSON merge patch of changed fields, so a
 masked secret (e.g. a provider `api_key`, shown as `****`) is never clobbered.
 
+## Enumerated pickers
+
+Fields the gateway can enumerate are rendered as pickers rather than free text,
+with options loaded from the management API (cached briefly, invalidated on any
+write):
+
+- **select** — `provider.type` (fixed set), `model.provider`, `pool.policy`,
+  `pool.on_all_limited`, `pool.fallback`, `key.status`.
+- **multi-select** — a dropdown + checkbox combobox (filter + add-value) for
+  `pool.backend`, `key.groups`, and every `allowed_groups` / `denied_groups`.
+  Custom values are shown as removable rows.
+- **datalist** — `rule.action`, `rule.to` (suggestions; free text allowed);
+  `rule.from` is a select of known positions.
+
+## Pool status
+
+Opening a pool shows its runtime status: summary chips (`active`, `policy`,
+`fallback`, `on_all_limited`, `cooldown_sec`, `reselect_ttft_ms`, `downgraded`)
+and a per-backend table (`health`, `ttft`, `cost`, `samples`, `cooldown`,
+`reason`). It refreshes after Rotate / Clear cooldowns / Recover.
+
 ## Auth
 
 The page itself is public. Paste a gateway key into the top bar; it is kept in
