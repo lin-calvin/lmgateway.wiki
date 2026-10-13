@@ -35,7 +35,7 @@ the full build/run guide.
 | `POST` | `/v1/responses` | OpenAI Responses (native) |
 | `GET` | `/metrics` | Prometheus metrics (public) |
 | `*` | `/api/...` | Management API |
-| `GET` | `/ui/codex/` | Codex OAuth login UI |
+| `GET` | `/ui/` | Admin web console (see [[Web-console]]) |
 
 ## Supported backends
 
@@ -51,5 +51,6 @@ Global configuration reference: [[Configuration]].
 ## Documentation
 
 - [[Configuration]] — YAML reference, precedence, environment and flags
+- [[Web-console]] — the embedded `/ui/` admin console
 - [API archive](https://github.com/lin-calvin/lmgateway/blob/main/docs/API.md) — HTTP endpoints and JSON shapes
 - [Dispatcher design](https://github.com/lin-calvin/lmgateway/blob/main/docs/DISPATCHER_FLOW_DESIGN.md) — internals

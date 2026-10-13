@@ -2,6 +2,7 @@
 
 - [[Home]]
 - [[Configuration]]
+- [[Web-console]]
 
 **Providers**
 
